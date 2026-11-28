@@ -33,6 +33,10 @@ If you like this project and find it useful, please consider giving it a star on
 
 ## [3.3.3] - Dev branch
 
+### Added
+
+- [platform]: Add filterByFeature to load only the devices with one of the listed z2m features. The filter runs before the device is listed in the frontend, and the whiteList and blackList apply to the devices that pass it.
+
 ### Fixed
 
 - [platform]: Register a device whitelisted by ieee address when it is paired instead of after a restart.
