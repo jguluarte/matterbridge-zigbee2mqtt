@@ -1193,15 +1193,17 @@ describe('TestPlatform', () => {
     const devices = [
       { friendly_name: 'Contact sensor', ieee_address: '0x01', definition: { exposes: [{ type: 'binary', name: 'contact', property: 'contact' }] } },
     ] as BridgeDevice[];
-    const registerDevice = vi.fn<() => Promise<undefined>>();
+    const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
 
     beforeEach(() => {
       interviewPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
       interviewPlatform.z2mBridgeDevices = devices;
-      vi.spyOn(interviewPlatform, 'registerZigbeeDevice').mockImplementation(registerDevice);
+      vi.spyOn(interviewPlatform, 'setSelectDevice').mockImplementation(() => {});
+      vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
     });
 
     afterEach(async () => {
+      vi.mocked(ZigbeeDevice.create).mockRestore();
       await interviewPlatform.onShutdown();
     });
 
@@ -1210,14 +1212,14 @@ describe('TestPlatform', () => {
       interviewPlatform.z2m.emit('device_interview', 'Contact sensor', '0x01', 'successful', true);
       await flushAsync(undefined, undefined, 0);
 
-      expect(registerDevice).toHaveBeenCalledExactlyOnceWith(devices[0]);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(interviewPlatform, devices[0]);
     });
 
     it('should not register a device missing from the bridge devices on device_interview', async () => {
       interviewPlatform.z2m.emit('device_interview', 'Unknown device', '0x05', 'successful', true);
       await flushAsync(undefined, undefined, 0);
 
-      expect(registerDevice).not.toHaveBeenCalled();
+      expect(createDevice).not.toHaveBeenCalled();
       expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.INFO, expect.stringContaining('Registering device: Unknown device'));
       expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.ERROR, expect.stringContaining('Failed to register device Unknown device'));
     });
@@ -1227,7 +1229,7 @@ describe('TestPlatform', () => {
       interviewPlatform.z2m.emit('device_interview', 'Contact sensor', '0x01', 'successful', true);
       await flushAsync(undefined, undefined, 0);
 
-      expect(registerDevice).toHaveBeenCalledExactlyOnceWith(devices[0]);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(interviewPlatform, devices[0]);
     });
 
     it('should not register a device without a feature in the filterByFeature on device_interview', async () => {
@@ -1235,8 +1237,8 @@ describe('TestPlatform', () => {
       interviewPlatform.z2m.emit('device_interview', 'Contact sensor', '0x01', 'successful', true);
       await flushAsync(undefined, undefined, 0);
 
-      expect(registerDevice).not.toHaveBeenCalled();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in the filter/));
+      expect(createDevice).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
     });
   });
 
@@ -1248,6 +1250,7 @@ describe('TestPlatform', () => {
       { friendly_name: 'Light', ieee_address: '0x02', definition: { exposes: [{ type: 'light', features: [{ name: 'state', property: 'state' }, { name: 'brightness', property: 'brightness' }] }] } },
       { friendly_name: 'Plug', ieee_address: '0x03', definition: { exposes: [{ type: 'switch', features: [{ name: 'state', property: 'state' }] }, { type: 'numeric', name: 'power', property: 'power' }] } },
       { friendly_name: 'Dual switch', ieee_address: '0x04', definition: { exposes: [{ type: 'switch', endpoint: 'l1', features: [{ name: 'state', property: 'state_l1' }] }, { type: 'enum', name: 'power_on_behavior', property: 'power_on_behavior' }] } },
+      { friendly_name: 'Siren', ieee_address: '0x05', definition: { exposes: [{ type: 'composite', name: 'warning', property: 'warning', features: [{ name: 'mode', property: 'mode' }, { name: 'duration', property: 'duration' }] }] } },
       { friendly_name: 'Coordinator', ieee_address: '0x00' },
     ] as BridgeDevice[];
     const group: BridgeGroup = { id: 7, friendly_name: 'Lights', description: '', members: [], scenes: [] };
@@ -1271,13 +1274,17 @@ describe('TestPlatform', () => {
     it.each([
       {
         lists: {},
-        selected: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Coordinator', 'Lights'],
-        registered: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Coordinator', 'Lights'],
+        selected: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
+        registered: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
       },
       { lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
       { lists: { filterByFeature: ['power'] }, selected: ['Plug'], registered: ['Plug'] },
+      { lists: { filterByFeature: ['contact', 'power'] }, selected: ['Contact sensor', 'Plug'], registered: ['Contact sensor', 'Plug'] },
       { lists: { filterByFeature: ['state'] }, selected: ['Light', 'Plug', 'Dual switch'], registered: ['Light', 'Plug', 'Dual switch'] },
       { lists: { filterByFeature: ['state_l1'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
+      { lists: { filterByFeature: ['warning'] }, selected: ['Siren'], registered: ['Siren'] },
+      { lists: { filterByFeature: ['mode'] }, selected: ['Siren'], registered: ['Siren'] },
+      { lists: { filterByFeature: ['light'] }, selected: [], registered: [] },
       { lists: { filterByFeature: ['contact'], blackList: ['Contact sensor'] }, selected: ['Contact sensor'], registered: [] },
       { lists: { filterByFeature: ['contact'], whiteList: ['0x01', '0x03', 'group-7'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
     ])('should select $selected and register $registered with $lists', async ({ lists, selected, registered }) => {
@@ -1297,7 +1304,46 @@ describe('TestPlatform', () => {
 
       await filterPlatform.registerZigbeeGroup(group);
 
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* has no features for the filter/));
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* is not exposed while filterByFeature is set/));
+    });
+
+    describe('at start', () => {
+      beforeEach(() => {
+        filterPlatform.z2mBridgeOnline = true;
+        filterPlatform.z2mBridgeInfo = {} as BridgeInfo;
+        filterPlatform.z2mBridgeDevices = devices;
+        filterPlatform.z2mBridgeGroups = [];
+      });
+
+      it('should log the filterByFeature when it is set', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'power'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringMatching(/Filtering by feature: .*contact, power/));
+      });
+
+      it('should not log the filterByFeature when it is empty', async () => {
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
+      });
+
+      it('should warn when no device has a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['temprature'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+      });
+
+      it('should not warn when a device has a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+      });
     });
   });
 

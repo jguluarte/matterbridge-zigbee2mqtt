@@ -413,7 +413,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
           this.log.info(`zigbee2MQTT sent device_interview device: ${friendly_name} ieee_address: ${ieee_address} status: ${status} supported: ${supported}`);
           if (status === 'successful' && supported) {
             const bridgedDevice = this.z2mBridgeDevices?.find((device) => device.friendly_name === friendly_name);
-            if (!bridgedDevice || !this.satisfiesFeatureFilter(bridgedDevice) || !this.validateDevice([bridgedDevice.friendly_name, bridgedDevice.ieee_address])) return;
+            if (!bridgedDevice || !this.validateDevice([bridgedDevice.friendly_name, bridgedDevice.ieee_address])) return;
             this.log.info(`Registering device: ${friendly_name}`);
             await this.registerZigbeeDevice(bridgedDevice);
           }
@@ -547,10 +547,14 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     }
 
     if (!this.z2mDevicesRegistered && this.z2mBridgeDevices) {
+      const { filterByFeature } = this.config;
       this.log.info(`Registering ${this.z2mBridgeDevices.length} devices`);
+      if (filterByFeature.length > 0) this.log.notice(`Filtering by feature: ${CYAN}${filterByFeature.join(', ')}${nf}`);
       for (const device of this.z2mBridgeDevices) {
         await this.registerZigbeeDevice(device);
       }
+      if (filterByFeature.length > 0 && !this.z2mBridgeDevices.some((device) => this.satisfiesFeatureFilter(device)))
+        this.log.warn(`No device has a feature in filterByFeature "${filterByFeature.join(', ')}". Check the feature names.`);
       this.z2mDevicesRegistered = true;
     }
 
@@ -694,7 +698,10 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   private async registerZigbeeDevice(device: BridgeDevice): Promise<ZigbeeDevice | undefined> {
-    if (!this.satisfiesFeatureFilter(device)) return undefined;
+    if (!this.satisfiesFeatureFilter(device)) {
+      this.log.info(`Device ${CYAN}${device.friendly_name}${nf} has no feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`);
+      return undefined;
+    }
     this.setSelectDevice(device.ieee_address, device.friendly_name, undefined, 'wifi');
     if (!this.validateDevice([device.friendly_name, device.ieee_address], true)) {
       return undefined;
@@ -718,7 +725,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
 
   public async registerZigbeeGroup(group: BridgeGroup): Promise<ZigbeeGroup | undefined> {
     if (this.config.filterByFeature.length > 0) {
-      this.log.info(`Group ${CYAN}${group.friendly_name}${nf} has no features for the filter "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`);
+      this.log.info(`Group ${CYAN}${group.friendly_name}${nf} is not exposed while filterByFeature is set. Skipping...`);
       return undefined;
     }
     this.setSelectDevice(`group-${group.id}`, group.friendly_name, undefined, 'wifi');
@@ -742,36 +749,18 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     return matterGroup;
   }
 
-  /**
-   * Check a device against the filterByFeature, logging when it is skipped
-   *
-   * Edge cases:
-   *  - Empty filterByFeature -> true
-   *  - Device without definition (e.g. the Coordinator) -> false when the filterByFeature is set
-   *
-   * @param {BridgeDevice} device The zigbee2mqtt device.
-   * @returns {boolean} True if the filterByFeature is empty or holds the name or property of one of the device features.
-   */
   private satisfiesFeatureFilter(device: BridgeDevice): boolean {
     const { filterByFeature } = this.config;
     if (filterByFeature.length === 0) return true;
-    if (this.getFeatureNamesAndProperties(device).some((feature) => filterByFeature.includes(feature))) return true;
-    this.log.info(`Device ${CYAN}${device.friendly_name}${nf} has no feature in the filter "${CYAN}${filterByFeature.join(', ')}${nf}". Skipping...`);
-    return false;
+    return this.getFeatureNamesAndProperties(device).some((feature) => filterByFeature.includes(feature));
   }
 
-  /**
-   * Get the name and property of each feature of a device as z2m sends them: the features of each expose, else the expose itself
-   *
-   * @param {BridgeDevice} device The zigbee2mqtt device.
-   * @returns {string[]} The feature names and properties (empty for a device without definition, like the Coordinator).
-   */
   private getFeatureNamesAndProperties(device: BridgeDevice): string[] {
     const namesAndProperties: string[] = [];
     for (const expose of device.definition?.exposes ?? []) {
-      for (const feature of expose.features ?? [expose]) {
-        if (feature.name) namesAndProperties.push(feature.name);
-        namesAndProperties.push(feature.property);
+      for (const { name, property } of [expose, ...(expose.features ?? [])]) {
+        if (name) namesAndProperties.push(name);
+        if (property) namesAndProperties.push(property);
       }
     }
     return namesAndProperties;

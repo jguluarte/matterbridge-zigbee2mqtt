@@ -35,11 +35,11 @@ If you like this project and find it useful, please consider giving it a star on
 
 ### Added
 
-- [platform]: Add filterByFeature to load only the devices with one of the listed z2m features. The filter runs before the device is listed in the frontend, and the whiteList and blackList apply to the devices that pass it.
+- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features.
 
 ### Fixed
 
-- [platform]: Register a device whitelisted by ieee address when it is paired instead of after a restart.
+- [platform]: Register a re-paired or re-interviewed device whitelisted by ieee address without a restart, and log "Registering device" only for a known, allowed device.
 - [zigbee2mqtt]: Support friendly names containing `/` (e.g. `kitchen/light`): state and availability messages on nested topics now reach the right device or group instead of being dropped as unknown. Thanks Axothic (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/180).
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
