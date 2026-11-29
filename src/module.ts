@@ -553,8 +553,9 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       for (const device of this.z2mBridgeDevices) {
         await this.registerZigbeeDevice(device);
       }
-      if (filterByFeature.length > 0 && !this.z2mBridgeDevices.some((device) => this.satisfiesFeatureFilter(device)))
-        this.log.warn(`No device has a feature in filterByFeature "${filterByFeature.join(', ')}". Check the feature names.`);
+      for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices)) {
+        this.log.warn(`Feature "${feature}" set in filterByFeature not found on any device. Check the feature name.`);
+      }
       this.z2mDevicesRegistered = true;
     }
 
@@ -764,6 +765,10 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       }
     }
     return features;
+  }
+
+  private getUnmatchedFeatures(devices: BridgeDevice[]): string[] {
+    return this.config.filterByFeature.filter((feature) => !devices.some((device) => this.getDeviceFeatures(device).includes(feature)));
   }
 
   private async unregisterZigbeeEntity(friendly_name: string): Promise<void> {

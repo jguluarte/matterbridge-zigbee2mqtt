@@ -1300,16 +1300,17 @@ describe('TestPlatform', () => {
         expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
       });
 
-      it('should warn when no device has a feature in the filterByFeature', async () => {
-        Object.assign(filterPlatform.config, { filterByFeature: ['temprature'] });
+      it('should warn about each feature in the filterByFeature that no device has', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'temprature'] });
         await filterPlatform.onStart();
-        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, 'Feature "temprature" set in filterByFeature not found on any device. Check the feature name.');
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('Feature "contact"'));
       });
 
-      it('should not warn when a device has a feature in the filterByFeature', async () => {
-        Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
+      it('should not warn when every feature in the filterByFeature is on a device', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'power'] });
         await filterPlatform.onStart();
-        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('set in filterByFeature not found'));
       });
     });
   });
