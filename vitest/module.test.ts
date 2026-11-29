@@ -1248,10 +1248,8 @@ describe('TestPlatform', () => {
       { rule: 'should never match the Coordinator', lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
     ])('$rule', async ({ lists, selected, registered }) => {
       Object.assign(filterPlatform.config, lists);
-
       for (const device of devices) await (filterPlatform as any).registerZigbeeDevice(device);
       await filterPlatform.registerZigbeeGroup(group);
-
       const registeredDevices = createDevice.mock.calls.map(([, createdDevice]) => createdDevice.friendly_name);
       const registeredGroups = createGroup.mock.calls.map(([, createdGroup]) => createdGroup.friendly_name);
       expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(selected);
@@ -1260,9 +1258,7 @@ describe('TestPlatform', () => {
 
     it('should log a group skipped by the filterByFeature', async () => {
       Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
-
       await filterPlatform.registerZigbeeGroup(group);
-
       expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* is not exposed while filterByFeature is set/));
     });
 
@@ -1273,7 +1269,6 @@ describe('TestPlatform', () => {
         Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
         filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
         await flushAsync(undefined, undefined, 0);
-
         expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
       });
 
@@ -1281,7 +1276,6 @@ describe('TestPlatform', () => {
         Object.assign(filterPlatform.config, { filterByFeature: ['occupancy'] });
         filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
         await flushAsync(undefined, undefined, 0);
-
         expect(selectDevice).not.toHaveBeenCalled();
         expect(createDevice).not.toHaveBeenCalled();
         expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
@@ -1297,31 +1291,24 @@ describe('TestPlatform', () => {
 
       it('should log the filterByFeature when it is set', async () => {
         Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'power'] });
-
         await filterPlatform.onStart();
-
         expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringMatching(/Filtering by feature: .*contact, power/));
       });
 
       it('should not log the filterByFeature when it is empty', async () => {
         await filterPlatform.onStart();
-
         expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
       });
 
       it('should warn when no device has a feature in the filterByFeature', async () => {
         Object.assign(filterPlatform.config, { filterByFeature: ['temprature'] });
-
         await filterPlatform.onStart();
-
         expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
       });
 
       it('should not warn when a device has a feature in the filterByFeature', async () => {
         Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
-
         await filterPlatform.onStart();
-
         expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
       });
     });
