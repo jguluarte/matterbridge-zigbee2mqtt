@@ -624,7 +624,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     const { filterByFeature } = this.config;
     if (filterByFeature.length > 0) this.wssSendSnackbarMessage(`Zigbee2MQTT: filtering by feature "${filterByFeature.join(', ')}"`, 60, 'success');
     for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices ?? [])) {
-      this.wssSendSnackbarMessage(`Zigbee2MQTT: feature "${feature}" set in filterByFeature not found on any device.`, 0, 'warning');
+      this.wssSendSnackbarMessage(`Zigbee2MQTT: feature "${feature}" set in filterByFeature not found on any device. Check the feature name.`, 0, 'warning');
     }
   }
 

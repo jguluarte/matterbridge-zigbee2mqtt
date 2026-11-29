@@ -1388,7 +1388,7 @@ describe('TestPlatform', () => {
       await filterPlatform.onConfigure();
       expect(snackbarSpy).toHaveBeenCalledTimes(2);
       expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact, temprature"', 60, 'success');
-      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "temprature" set in filterByFeature not found on any device.', 0, 'warning');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "temprature" set in filterByFeature not found on any device. Check the feature name.', 0, 'warning');
     });
 
     it('should not show the filterByFeature in the frontend when it is empty', async () => {
