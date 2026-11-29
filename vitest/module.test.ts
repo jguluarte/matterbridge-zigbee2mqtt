@@ -1309,6 +1309,24 @@ describe('TestPlatform', () => {
       expect(createGroup).toHaveBeenCalledExactlyOnceWith(filterPlatform, group);
     });
 
+    it('should expose a group when only one of its members has a listed feature', async () => {
+      const mixedGroup: BridgeGroup = {
+        id: 9,
+        friendly_name: 'Mixed group',
+        description: '',
+        members: [
+          { ieee_address: contactSensor.ieee_address, endpoint: 1 },
+          { ieee_address: plug.ieee_address, endpoint: 1 },
+        ],
+        scenes: [],
+      };
+      filterPlatform.z2mBridgeGroups = [mixedGroup];
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor', 'Mixed group']);
+      expect(createGroup).toHaveBeenCalledExactlyOnceWith(filterPlatform, mixedGroup);
+    });
+
     it('should skip a group whose members have no feature in the filterByFeature', async () => {
       filterPlatform.config.filterByFeature = ['contact'];
       await filterPlatform.onStart();
