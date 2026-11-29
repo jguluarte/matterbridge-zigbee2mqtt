@@ -620,6 +620,12 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     }, this.availabilityTimeoutMs).unref();
 
     this.log.info(`Platform ${this.config.name} configured successfully`);
+
+    const { filterByFeature } = this.config;
+    if (filterByFeature.length > 0) this.wssSendSnackbarMessage(`Zigbee2MQTT: filtering by feature "${filterByFeature.join(', ')}"`, 60, 'success');
+    for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices ?? [])) {
+      this.wssSendSnackbarMessage(`Zigbee2MQTT: feature "${feature}" set in filterByFeature not found on any device.`, 0, 'warning');
+    }
   }
 
   // oxlint-disable-next-line typescript/require-await

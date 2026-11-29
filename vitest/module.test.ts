@@ -1313,6 +1313,21 @@ describe('TestPlatform', () => {
         expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('set in filterByFeature not found'));
       });
     });
+
+    it('should show the filterByFeature and each feature no device has in the frontend', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'temprature'] });
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).toHaveBeenCalledTimes(2);
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact, temprature"', 60, 'success');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "temprature" set in filterByFeature not found on any device.', 0, 'warning');
+    });
+
+    it('should not show the filterByFeature in the frontend when it is empty', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('should call onChangeLoggerLevel', async () => {
