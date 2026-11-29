@@ -95,6 +95,7 @@ describe('TestPlatform', () => {
     zigbeeFrontend: 'http://localhost:8080',
     blackList: [],
     whiteList: [],
+    filterByFeature: [],
     switchList: [],
     lightList: [],
     outletList: [],
@@ -226,6 +227,16 @@ describe('TestPlatform', () => {
       await instance.onShutdown();
       snackbarSpy.mockRestore();
       saveConfigSpy.mockRestore();
+    }
+  });
+
+  it('should default the filterByFeature to empty when the config has none', async () => {
+    const { filterByFeature: _filterByFeature, ...config } = mockConfig;
+    const instance = new ZigbeePlatform(matterbridge, log, config as ZigbeePlatformConfig);
+    try {
+      expect(instance.config.filterByFeature).toEqual([]);
+    } finally {
+      await instance.onShutdown();
     }
   });
 
@@ -1175,6 +1186,163 @@ describe('TestPlatform', () => {
     const failed = await platform.registerZigbeeGroup({ id: 9993, friendly_name: 'Failed group', description: '', members: [], scenes: [] });
 
     expect(failed).toBeUndefined();
+  });
+
+  describe('device_interview', () => {
+    let interviewPlatform: ZigbeePlatform;
+    const contactSensor = {
+      friendly_name: 'Contact sensor',
+      ieee_address: '0x01',
+      definition: { exposes: [{ type: 'binary', name: 'contact', property: 'contact' }] },
+    } as BridgeDevice;
+    const selectDevice = vi.fn<(serial: string, name: string) => void>();
+    const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
+
+    beforeEach(() => {
+      interviewPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
+      interviewPlatform.z2mBridgeDevices = [contactSensor];
+      vi.spyOn(interviewPlatform, 'setSelectDevice').mockImplementation(selectDevice);
+      vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
+    });
+
+    afterEach(async () => {
+      vi.mocked(ZigbeeDevice.create).mockRestore();
+      await interviewPlatform.onShutdown();
+    });
+
+    it('should register a paired device with a feature in the filterByFeature', async () => {
+      Object.assign(interviewPlatform.config, { filterByFeature: ['contact'] });
+      interviewPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+      await flushAsync(undefined, undefined, 0);
+
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(interviewPlatform, contactSensor);
+    });
+
+    it('should skip a paired device without a feature in the filterByFeature', async () => {
+      Object.assign(interviewPlatform.config, { filterByFeature: ['occupancy'] });
+      interviewPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+      await flushAsync(undefined, undefined, 0);
+
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createDevice).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
+    });
+  });
+
+  describe('filterByFeature', () => {
+    let filterPlatform: ZigbeePlatform;
+    // oxfmt-ignore
+    const devices = [
+      { friendly_name: 'Contact sensor', ieee_address: '0x01', definition: { exposes: [{ type: 'binary', name: 'contact', property: 'contact' }] } },
+      { friendly_name: 'Light', ieee_address: '0x02', definition: { exposes: [{ type: 'light', features: [{ name: 'brightness', property: 'brightness' }] }] } },
+      { friendly_name: 'Plug', ieee_address: '0x03', definition: { exposes: [{ type: 'numeric', name: 'power', property: 'power' }] } },
+      { friendly_name: 'Dual switch', ieee_address: '0x04', definition: { exposes: [{ type: 'switch', features: [{ name: 'state', property: 'state_l1' }] }, { type: 'enum', name: 'power_on_behavior', property: 'power_on_behavior' }] } },
+      { friendly_name: 'Siren', ieee_address: '0x05', definition: { exposes: [{ type: 'composite', name: 'warning', features: [{ name: 'mode', property: 'mode' }] }] } },
+      { friendly_name: 'Coordinator', ieee_address: '0x00' },
+    ] as BridgeDevice[];
+    const group: BridgeGroup = { id: 7, friendly_name: 'Lights', description: '', members: [], scenes: [] };
+    const selectDevice = vi.fn<(serial: string, name: string) => void>();
+    const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
+    const createGroup = vi.fn<(platform: ZigbeePlatform, group: BridgeGroup) => Promise<ZigbeeGroup>>(async () => ({}) as ZigbeeGroup);
+
+    beforeEach(() => {
+      filterPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
+      vi.spyOn(filterPlatform, 'setSelectDevice').mockImplementation(selectDevice);
+      vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
+      vi.spyOn(ZigbeeGroup, 'create').mockImplementation(createGroup);
+    });
+
+    afterEach(async () => {
+      vi.mocked(ZigbeeDevice.create).mockRestore();
+      vi.mocked(ZigbeeGroup.create).mockRestore();
+      await filterPlatform.onShutdown();
+    });
+
+    it.each([
+      {
+        rule: 'no filter exposes every device and group',
+        lists: {},
+        selected: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
+        registered: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
+      },
+      { rule: 'a feature matches by its name', lists: { filterByFeature: ['state'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
+      { rule: 'a feature matches by its property', lists: { filterByFeature: ['state_l1'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
+      { rule: 'a feature matches exactly, never by a prefix', lists: { filterByFeature: ['power'] }, selected: ['Plug'], registered: ['Plug'] },
+      { rule: 'one listed feature is enough', lists: { filterByFeature: ['contact', 'occupancy'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
+      { rule: 'an expose with features matches by its own name', lists: { filterByFeature: ['warning'] }, selected: ['Siren'], registered: ['Siren'] },
+      { rule: 'an expose type does not match', lists: { filterByFeature: ['light'] }, selected: [], registered: [] },
+      {
+        rule: 'a blacklisted device that passes the filter is skipped',
+        lists: { filterByFeature: ['contact'], blackList: ['Contact sensor'] },
+        selected: ['Contact sensor'],
+        registered: [],
+      },
+      {
+        rule: 'a whiteList entry cannot bring back a filtered-out device',
+        lists: { filterByFeature: ['contact'], whiteList: ['0x01', '0x03'] },
+        selected: ['Contact sensor'],
+        registered: ['Contact sensor'],
+      },
+      { rule: 'groups are not exposed while a filter is set', lists: { filterByFeature: ['brightness'] }, selected: ['Light'], registered: ['Light'] },
+      { rule: 'the Coordinator has no features', lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
+    ])('$rule', async ({ lists, selected, registered }) => {
+      Object.assign(filterPlatform.config, lists);
+
+      for (const device of devices) await (filterPlatform as any).registerZigbeeDevice(device);
+      await filterPlatform.registerZigbeeGroup(group);
+
+      const registeredDevices = createDevice.mock.calls.map(([, createdDevice]) => createdDevice.friendly_name);
+      const registeredGroups = createGroup.mock.calls.map(([, createdGroup]) => createdGroup.friendly_name);
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(selected);
+      expect([...registeredDevices, ...registeredGroups]).toEqual(registered);
+    });
+
+    it('should log a group skipped by the filterByFeature', async () => {
+      Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
+
+      await filterPlatform.registerZigbeeGroup(group);
+
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* is not exposed while filterByFeature is set/));
+    });
+
+    describe('at start', () => {
+      beforeEach(() => {
+        filterPlatform.z2mBridgeOnline = true;
+        filterPlatform.z2mBridgeInfo = {} as BridgeInfo;
+        filterPlatform.z2mBridgeDevices = devices;
+        filterPlatform.z2mBridgeGroups = [];
+      });
+
+      it('should log the filterByFeature when it is set', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact', 'power'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringMatching(/Filtering by feature: .*contact, power/));
+      });
+
+      it('should not log the filterByFeature when it is empty', async () => {
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
+      });
+
+      it('should warn when no device has a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['temprature'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+      });
+
+      it('should not warn when a device has a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
+
+        await filterPlatform.onStart();
+
+        expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('No device has a feature in filterByFeature'));
+      });
+    });
   });
 
   it('should call onChangeLoggerLevel', async () => {
