@@ -1188,47 +1188,6 @@ describe('TestPlatform', () => {
     expect(failed).toBeUndefined();
   });
 
-  describe('device_interview', () => {
-    let interviewPlatform: ZigbeePlatform;
-    const contactSensor = {
-      friendly_name: 'Contact sensor',
-      ieee_address: '0x01',
-      definition: { exposes: [{ type: 'binary', name: 'contact', property: 'contact' }] },
-    } as BridgeDevice;
-    const selectDevice = vi.fn<(serial: string, name: string) => void>();
-    const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
-
-    beforeEach(() => {
-      interviewPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
-      interviewPlatform.z2mBridgeDevices = [contactSensor];
-      vi.spyOn(interviewPlatform, 'setSelectDevice').mockImplementation(selectDevice);
-      vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
-    });
-
-    afterEach(async () => {
-      vi.mocked(ZigbeeDevice.create).mockRestore();
-      await interviewPlatform.onShutdown();
-    });
-
-    it('should register a paired device with a feature in the filterByFeature', async () => {
-      Object.assign(interviewPlatform.config, { filterByFeature: ['contact'] });
-      interviewPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
-      await flushAsync(undefined, undefined, 0);
-
-      expect(createDevice).toHaveBeenCalledExactlyOnceWith(interviewPlatform, contactSensor);
-    });
-
-    it('should skip a paired device without a feature in the filterByFeature', async () => {
-      Object.assign(interviewPlatform.config, { filterByFeature: ['occupancy'] });
-      interviewPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
-      await flushAsync(undefined, undefined, 0);
-
-      expect(selectDevice).not.toHaveBeenCalled();
-      expect(createDevice).not.toHaveBeenCalled();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
-    });
-  });
-
   describe('filterByFeature', () => {
     let filterPlatform: ZigbeePlatform;
     // oxfmt-ignore
@@ -1247,6 +1206,7 @@ describe('TestPlatform', () => {
 
     beforeEach(() => {
       filterPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
+      filterPlatform.z2mBridgeDevices = devices;
       vi.spyOn(filterPlatform, 'setSelectDevice').mockImplementation(selectDevice);
       vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
       vi.spyOn(ZigbeeGroup, 'create').mockImplementation(createGroup);
@@ -1260,31 +1220,32 @@ describe('TestPlatform', () => {
 
     it.each([
       {
-        rule: 'no filter exposes every device and group',
+        rule: 'should expose every device and group with no filter',
         lists: {},
         selected: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
         registered: ['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights'],
       },
-      { rule: 'a feature matches by its name', lists: { filterByFeature: ['state'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
-      { rule: 'a feature matches by its property', lists: { filterByFeature: ['state_l1'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
-      { rule: 'a feature matches exactly, never by a prefix', lists: { filterByFeature: ['power'] }, selected: ['Plug'], registered: ['Plug'] },
-      { rule: 'one listed feature is enough', lists: { filterByFeature: ['contact', 'occupancy'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
-      { rule: 'an expose with features matches by its own name', lists: { filterByFeature: ['warning'] }, selected: ['Siren'], registered: ['Siren'] },
-      { rule: 'an expose type does not match', lists: { filterByFeature: ['light'] }, selected: [], registered: [] },
+      { rule: 'should match a feature by its name', lists: { filterByFeature: ['state'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
+      { rule: 'should match a feature by its property', lists: { filterByFeature: ['state_l1'] }, selected: ['Dual switch'], registered: ['Dual switch'] },
+      { rule: 'should match a feature exactly, never a longer one', lists: { filterByFeature: ['power'] }, selected: ['Plug'], registered: ['Plug'] },
+      { rule: 'should match a feature exactly, never a shorter one', lists: { filterByFeature: ['power_l1'] }, selected: [], registered: [] },
+      { rule: 'should need only one listed feature', lists: { filterByFeature: ['contact', 'occupancy'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
+      { rule: 'should match an expose with features by its own name', lists: { filterByFeature: ['warning'] }, selected: ['Siren'], registered: ['Siren'] },
+      { rule: 'should not match an expose type', lists: { filterByFeature: ['light'] }, selected: [], registered: [] },
       {
-        rule: 'a blacklisted device that passes the filter is skipped',
+        rule: 'should skip a blacklisted device that passes the filter',
         lists: { filterByFeature: ['contact'], blackList: ['Contact sensor'] },
         selected: ['Contact sensor'],
         registered: [],
       },
       {
-        rule: 'a whiteList entry cannot bring back a filtered-out device',
-        lists: { filterByFeature: ['contact'], whiteList: ['0x01', '0x03'] },
+        rule: 'should not let a whiteList entry bring back a filtered-out device or group',
+        lists: { filterByFeature: ['contact'], whiteList: ['0x01', '0x03', 'group-7'] },
         selected: ['Contact sensor'],
         registered: ['Contact sensor'],
       },
-      { rule: 'groups are not exposed while a filter is set', lists: { filterByFeature: ['brightness'] }, selected: ['Light'], registered: ['Light'] },
-      { rule: 'the Coordinator has no features', lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
+      { rule: 'should not expose groups while a filter is set', lists: { filterByFeature: ['brightness'] }, selected: ['Light'], registered: ['Light'] },
+      { rule: 'should never match the Coordinator', lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
     ])('$rule', async ({ lists, selected, registered }) => {
       Object.assign(filterPlatform.config, lists);
 
@@ -1305,11 +1266,32 @@ describe('TestPlatform', () => {
       expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* is not exposed while filterByFeature is set/));
     });
 
+    describe('on pairing', () => {
+      const contactSensor = devices[0];
+
+      it('should register a paired device with a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
+        filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+        await flushAsync(undefined, undefined, 0);
+
+        expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
+      });
+
+      it('should skip a paired device without a feature in the filterByFeature', async () => {
+        Object.assign(filterPlatform.config, { filterByFeature: ['occupancy'] });
+        filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+        await flushAsync(undefined, undefined, 0);
+
+        expect(selectDevice).not.toHaveBeenCalled();
+        expect(createDevice).not.toHaveBeenCalled();
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
+      });
+    });
+
     describe('at start', () => {
       beforeEach(() => {
         filterPlatform.z2mBridgeOnline = true;
         filterPlatform.z2mBridgeInfo = {} as BridgeInfo;
-        filterPlatform.z2mBridgeDevices = devices;
         filterPlatform.z2mBridgeGroups = [];
       });
 
