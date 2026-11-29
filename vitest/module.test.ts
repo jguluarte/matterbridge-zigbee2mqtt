@@ -1199,7 +1199,7 @@ describe('TestPlatform', () => {
       { friendly_name: 'Siren', ieee_address: '0x05', definition: { exposes: [{ type: 'composite', name: 'warning', features: [{ name: 'mode', property: 'mode' }] }] } },
       { friendly_name: 'Coordinator', ieee_address: '0x00' },
     ] as BridgeDevice[];
-    const group: BridgeGroup = { id: 7, friendly_name: 'Lights', description: '', members: [], scenes: [] };
+    const group: BridgeGroup = { id: 7, friendly_name: 'Lights', description: '', members: [{ ieee_address: '0x02', endpoint: 1 }], scenes: [] };
     const selectDevice = vi.fn<(serial: string, name: string) => void>();
     const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
     const createGroup = vi.fn<(platform: ZigbeePlatform, group: BridgeGroup) => Promise<ZigbeeGroup>>(async () => ({}) as ZigbeeGroup);
@@ -1244,7 +1244,12 @@ describe('TestPlatform', () => {
         selected: ['Contact sensor'],
         registered: ['Contact sensor'],
       },
-      { rule: 'should not expose groups while a filter is set', lists: { filterByFeature: ['brightness'] }, selected: ['Light'], registered: ['Light'] },
+      {
+        rule: 'should expose a group with a member that has a listed feature',
+        lists: { filterByFeature: ['brightness'] },
+        selected: ['Light', 'Lights'],
+        registered: ['Light', 'Lights'],
+      },
       { rule: 'should never match the Coordinator', lists: { filterByFeature: ['contact'] }, selected: ['Contact sensor'], registered: ['Contact sensor'] },
     ])('$rule', async ({ lists, selected, registered }) => {
       Object.assign(filterPlatform.config, lists);
@@ -1256,10 +1261,19 @@ describe('TestPlatform', () => {
       expect([...registeredDevices, ...registeredGroups]).toEqual(registered);
     });
 
-    it('should log a group skipped by the filterByFeature', async () => {
+    it('should skip a group whose members have no feature in the filterByFeature', async () => {
       Object.assign(filterPlatform.config, { filterByFeature: ['contact'] });
       await filterPlatform.registerZigbeeGroup(group);
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* is not exposed while filterByFeature is set/));
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createGroup).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* has no member with a feature in filterByFeature/));
+    });
+
+    it('should skip an empty group while a filter is set', async () => {
+      Object.assign(filterPlatform.config, { filterByFeature: ['brightness'] });
+      await filterPlatform.registerZigbeeGroup({ ...group, members: [] });
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createGroup).not.toHaveBeenCalled();
     });
 
     describe('on pairing', () => {

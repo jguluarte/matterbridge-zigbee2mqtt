@@ -35,7 +35,7 @@ If you like this project and find it useful, please consider giving it a star on
 
 ### Added
 
-- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features.
+- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features, and the groups with such a member.
 
 ### Fixed
 

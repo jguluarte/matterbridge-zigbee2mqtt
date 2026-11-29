@@ -705,7 +705,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   private async registerZigbeeDevice(device: BridgeDevice): Promise<ZigbeeDevice | undefined> {
-    if (!this.satisfiesFeatureFilter(device)) {
+    if (!this.satisfiesFeatureFilter(this.getDeviceFeatures(device))) {
       this.log.info(`Device ${CYAN}${device.friendly_name}${nf} has no feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`);
       return undefined;
     }
@@ -731,8 +731,10 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   public async registerZigbeeGroup(group: BridgeGroup): Promise<ZigbeeGroup | undefined> {
-    if (this.config.filterByFeature.length > 0) {
-      this.log.info(`Group ${CYAN}${group.friendly_name}${nf} is not exposed while filterByFeature is set. Skipping...`);
+    if (!this.satisfiesFeatureFilter(this.getGroupFeatures(group))) {
+      this.log.info(
+        `Group ${CYAN}${group.friendly_name}${nf} has no member with a feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`,
+      );
       return undefined;
     }
     this.setSelectDevice(`group-${group.id}`, group.friendly_name, undefined, 'wifi');
@@ -756,10 +758,15 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     return matterGroup;
   }
 
-  private satisfiesFeatureFilter(device: BridgeDevice): boolean {
+  private satisfiesFeatureFilter(features: string[]): boolean {
     const { filterByFeature } = this.config;
     if (filterByFeature.length === 0) return true;
-    return this.getDeviceFeatures(device).some((feature) => filterByFeature.includes(feature));
+    return features.some((feature) => filterByFeature.includes(feature));
+  }
+
+  private getGroupFeatures(group: BridgeGroup): string[] {
+    const members = this.z2mBridgeDevices?.filter((device) => group.members.some((member) => member.ieee_address === device.ieee_address)) ?? [];
+    return members.flatMap((device) => this.getDeviceFeatures(device));
   }
 
   private getDeviceFeatures(device: BridgeDevice): string[] {
