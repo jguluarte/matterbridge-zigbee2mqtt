@@ -33,6 +33,10 @@ If you like this project and find it useful, please consider giving it a star on
 
 ## [3.3.3] - Dev branch
 
+### Added
+
+- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features, and the groups with such a member.
+
 ### Fixed
 
 - [zigbee2mqtt]: Support friendly names containing `/` (e.g. `kitchen/light`): state and availability messages on nested topics now reach the right device or group instead of being dropped as unknown. Thanks Axothic (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/180).
